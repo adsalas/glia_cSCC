@@ -4,6 +4,7 @@
 # Load the libraries ----
 library(SingleCellExperiment)
 library(dplyr)
+library(Matrix)
 
 # Define the directories ----
 pathObjects = "path/to/objects/" # where objects are to be saved
@@ -14,13 +15,6 @@ pathObjects = "path/to/objects/" # where objects are to be saved
 sce.SCC.10x <- readRDS(paste0(pathObjects, "sce_10x_scc_ctl.RDS"))
 # Load the pre-processed rhapsody sce
 sce.SCC.rhap <- readRDS(paste0(pathObjects, "sce_rhap_scc_ctl.RDS"))
-
-# Retrieve the set of shared genes
-shared.genes <- intersect(rownames(sce.SCC.10x), rownames(sce.SCC.rhap))
-shared.genes %>% length()
-duplicated(shared.genes) %>% table()
-# # Save the set of genes as an object
-# saveRDS(shared.genes, paste0(pathObjects, "shared.genes.RDS"))
 
 # Perform the data merging ----
 # Retrieve the merged colData ----
@@ -45,44 +39,66 @@ col.data.full
 # Retrieve the merged count matrix ----
 # 10x dataset
 # Obtain the count matrix
-counts.10x <- counts(sce.SCC.10x)
+counts.10x <- sce.SCC.10x %>% counts()
 # Make row names unique (if duplicated gene names exist it will affect the merge between matrices)
 rownames(counts.10x) <- make.unique(rownames(counts.10x))
 # Transform into a matrix
-counts.10x <- as.matrix(counts.10x)
+counts.10x <- counts.10x %>% as(., "sparseMatrix")
 counts.10x[1:10, 1:5]
 # Rhapsody dataset
 # Obtain the count matrix
-counts.rhap <- counts(sce.SCC.rhap)
+counts.rhap <- sce.SCC.rhap %>% counts()
 # Make row names unique (if duplicated gene names exist it will affect the merge between matrices)
 rownames(counts.rhap) <- make.unique(rownames(counts.rhap))
 # Transform into a matrix
-counts.rhap <- as.matrix(counts.rhap)
+counts.rhap <- counts.rhap %>% as(., "sparseMatrix")
 counts.rhap[1:10, 1:5]
 
-# Merge the count matrices keeping the shared and non shared genes
-counts.all <- merge(counts.10x, counts.rhap, by= "row.names", all=T)
-counts.all %>% dim()
-counts.all[1:10, 1:5]
+rm(sce.SCC.10x, sce.SCC.rhap)
+gc()
 
-# Format merged matrix
-# Transfer the row names
-rownames(counts.all) <-  counts.all$Row.names
-# Remove the row names column from the matrix
-counts.all <- counts.all[ , -1]
-counts.all[1:10, 1:5]
+# Construct new dataset specific sparse matrices with all genes and then join them (more memory efficient)
+# Retrieve all genes to be included
+allGenes <- unique(c(rownames(counts.rhap), rownames(counts.10x)))
+allGenes <- sort(allGenes) # Sort alphabetically
+# For each matrix
+# 10x data
+gene.map <- match(rownames(counts.10x), allGenes)
+# Extract non-zero entries
+S <- summary(counts.10x)
+# Remap row indices
+S$i <- gene.map[S$i]
+# Rebuilt the sparce matrix
+counts.10x <- sparseMatrix(
+  i = S$i,
+  j = S$j,
+  x = S$x,
+  dims = c(length(allGenes), ncol(counts.10x)),
+  dimnames = list(allGenes, colnames(counts.10x))
+)
 
-# Handling NA's present in the merged matrix
-# Check if there are any NA's
-is.na(counts.all[1:100, ]) %>% table()
-# Replace NA's with zeroes
-counts.full <- mutate_all(counts.all, ~coalesce(.,0))
-counts.full[1:5, 1:15]
-is.na(counts.full[1:100, ]) %>% table()
-# Convert to sparse matrix
-counts.full <- counts.full %>% as.matrix()
-counts.full <- as(counts.full, "sparseMatrix")
-counts.full[1:10, 1:5]
+# Rhapsody data
+gene.map <- match(rownames(counts.rhap), allGenes)
+# Extract non-zero entries
+S <- summary(counts.rhap)
+# Remap row indices
+S$i <- gene.map[S$i]
+# Rebuilt the sparce matrix
+counts.rhap <- sparseMatrix(
+  i = S$i,
+  j = S$j,
+  x = S$x,
+  dims = c(length(allGenes), ncol(counts.rhap)),
+  dimnames = list(allGenes, colnames(counts.rhap))
+)
+
+
+# Combine the matrices
+counts.full <- do.call(cbind, list(counts.10x, counts.rhap))
+counts.full[1:5, 1:5]
+
+rm(counts.10x, counts.rhap)
+gc()
 
 # Check that all cells match between the counts matrix and the colData
 all(colnames(counts.full) == rownames(col.data.full))
