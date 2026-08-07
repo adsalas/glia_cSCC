@@ -122,16 +122,26 @@ data.comb$keep <- data.comb$detected > 300
 # 
 # rowData(data.comb)$use <- keep_feature
 # 
+# Save the genes information for the filtering
+# saveRDS(rowData(data.comb), paste0(pathObjects,"scc_10x_genes_for_integration.RDS"))
+# 
 # # Filter the dataset
 # sce.SCC <- data.comb[rowData(data.comb)$use, colData(data.comb)$keep]
 # sce.SCC
 
 # Import the set of genes kept after filtering
 genes.kept <- readRDS(paste0(pathObjects,"scc_10x_genes_for_integration.RDS"))
-genes.kept %>% length()
+genes.kept %>% head()
+# Check the rowData of the current unfiltered object
+data.comb.genes <- data.comb %>% rowData()
+data.comb.genes %>% head()
+# Confirm the data matches in dimensions and the genes match in order
+genes.kept %>% dim()
+data.comb.genes %>% dim()
+all(genes.kept$ID == data.comb.genes$ID)
 
 # Filter the dataset
-sce.SCC <- data.comb[genes.kept, colData(data.comb)$keep]
+sce.SCC <- data.comb[genes.kept$use, colData(data.comb)$keep]
 sce.SCC
 
 
