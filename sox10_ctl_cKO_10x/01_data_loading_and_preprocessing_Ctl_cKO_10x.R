@@ -163,6 +163,10 @@ my.metadata <- left_join(my.metadata, metadata, by="Sample")
 sce.SCC$Processing_batch <- my.metadata$Processing_batch
 sce.SCC$Location <- my.metadata$Location
 
+# Define the condition annotation
+scc.sce$condition <- "CTRL"
+colData(scc.sce)[grep("cKO", scc.sce$Sample, value = F), ]$condition <- "Glia cKO"
+
 # Check the metadata
 colData(sce.SCC)
 
